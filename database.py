@@ -1,10 +1,11 @@
 
+import os
 import sqlite3
 from pathlib import Path
 
 
 class Database:
-    def __init__(self, path: str):
+    def __init__(self, path: str | Path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
 
         self.conn = sqlite3.connect(path, timeout=1)
@@ -38,7 +39,7 @@ class Database:
     def create_collection(self, name: str):
         name = name.strip()
 
-        if not name or "\n" in name or "\r" in name:
+        if not 1 <= len(name) <= 80 or "\n" in name or "\r" in name:
             raise ValueError("Invalid collection name")
 
         with self.conn:
@@ -50,7 +51,7 @@ class Database:
     def rename_collection(self, collection_id: int, name: str):
         name = name.strip()
 
-        if not name or "\n" in name or "\r" in name:
+        if not 1 <= len(name) <= 80 or "\n" in name or "\r" in name:
             raise ValueError("Invalid collection name")
 
         with self.conn:
@@ -79,27 +80,35 @@ class Database:
         ).fetchall()
 
     def add_photo(self, collection_id: int, path: str):
-        path = str(Path(path).resolve())
+        return self.add_photos(collection_id, [path]) == 1
 
+    def add_photos(self, collection_id: int, paths):
+        rows = [(collection_id, os.path.normcase(str(Path(path).resolve()))) for path in paths]
         with self.conn:
-            return self.conn.execute(
+            return self.conn.executemany(
                 "INSERT INTO photos (collection_id, path) VALUES (?, ?) "
                 "ON CONFLICT(collection_id, path) DO NOTHING",
-                (collection_id, path)
-            ).rowcount > 0
+                rows
+            ).rowcount
 
     def set_status(self, photo_id: int, collection_id: int, status: str):
+        self.set_statuses([photo_id], collection_id, status)
+
+    def set_statuses(self, photo_ids, collection_id: int, status: str):
         with self.conn:
-            self.conn.execute(
+            self.conn.executemany(
                 "UPDATE photos SET status = ? WHERE id = ? AND collection_id = ?",
-                (status, photo_id, collection_id)
+                ((status, photo_id, collection_id) for photo_id in photo_ids)
             )
 
     def remove_photo(self, photo_id: int, collection_id: int):
+        self.remove_photos([photo_id], collection_id)
+
+    def remove_photos(self, photo_ids, collection_id: int):
         with self.conn:
-            self.conn.execute(
+            self.conn.executemany(
                 "DELETE FROM photos WHERE id = ? AND collection_id = ?",
-                (photo_id, collection_id)
+                ((photo_id, collection_id) for photo_id in photo_ids)
             )
 
     def close(self):
